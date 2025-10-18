@@ -1,0 +1,38 @@
+name: RDP Access via Tailscale
+
+on:
+  workflow_dispatch:
+
+jobs:
+  setup-rdp:
+    runs-on: windows-latest
+    steps:
+      - name: Enable RDP
+        run: |
+          Set-ItemProperty -Path 'HKLM:\System\CurrentControlSet\Control\Terminal Server' -Name 'fDenyTSConnections' -Value 0
+          Enable-NetFirewallRule -DisplayGroup "Remote Desktop"
+
+      - name: Create RDP User
+        run: |
+          $password = [System.Web.Security.Membership]::GeneratePassword(20, 4)
+          net user RDPUser $password /add
+          net localgroup administrators RDPUser /add
+          net localgroup "Remote Desktop Users" RDPUser /add
+          echo "RDP Username: RDPUser"
+          echo "RDP Password: $password"
+
+      - name: Install Tailscale
+        run: |
+          Invoke-WebRequest -Uri "https://pkgs.tailscale.com/stable/tailscale-setup.exe" -OutFile "tailscale-setup.exe"
+          Start-Process ".\tailscale-setup.exe" -ArgumentList "/quiet" -Wait
+
+      - name: Connect to Tailscale
+        env:
+          TAILSCALE_AUTH_KEY: ${{ secrets.TAILSCALE_AUTH_KEY }}
+        run: |
+          tailscale up --authkey $env:TAILSCALE_AUTH_KEY
+          tailscale ip -4
+
+      - name: Keep Runner Alive
+        run: |
+          while ($true) { Write-Host "RDP session active..."; Start-Sleep -Seconds 300 }
